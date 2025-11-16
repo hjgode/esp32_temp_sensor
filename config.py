@@ -1,0 +1,3 @@
+WLANSSID="Horst1"
+WLANPW="1234567890123"
+#BrokerIP="Your MQTT Brokers IP"
