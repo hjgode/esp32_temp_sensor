@@ -5,6 +5,8 @@ from time import sleep
 USE_ESP32=True
 DO_TEST=False
 
+sensorName="sensor2"
+
 #from picozero import pico_led
 import machine # only on raspberry pico w or m5core
 
@@ -21,6 +23,7 @@ import utime
 import simple
 
 import ntptime
+from machine import WDT
 
 if not DO_TEST:
     from machine import Pin, I2C
@@ -61,12 +64,20 @@ MQTT_PASSWORD = b''
 MQTT_KEEPALIVE = 7200
 
 # Constants for MQTT Topics
-MQTT_TOPIC_TEMPERATURE = 'pico/sensor2/temperature'
+MQTT_TOPIC_TEMPERATURE = 'pico/' + sensorName + '/temperature'
 #MQTT_TOPIC_PRESSURE = 'pico/pressure'
-MQTT_TOPIC_HUMIDITY = 'pico/sensor2/humidity'
-MQTT_TOPIC_TIMESTAMP = 'pico/sensor2/timestamp'
+MQTT_TOPIC_HUMIDITY = 'pico/' + sensorName + '/humidity'
+MQTT_TOPIC_TIMESTAMP = 'pico/' + sensorName + '/timestamp'
+MQTT_TOPIC_IP = 'pico/' + sensorName + '/ip'
 
 MQTT_CLIENT_ID = b"raspberrypi_picow"
+
+if USE_ESP32:
+    led = Pin(2, Pin.OUT)
+    BUTTON_PIN = 0 #GPIO00
+    button = Pin(BUTTON_PIN, Pin.IN, Pin.PULL_UP)
+    button_state = button.value()
+    print("button value={button_state}")
 
 if not USE_ESP32:
     # Constants from the RP2040 datasheet
@@ -186,12 +197,16 @@ def publish_mqtt(topic, value):
     print(value)
     print("Publish Done")
 
-if USE_ESP32:
-    led = Pin(2, Pin.OUT)
-    BUTTON_PIN = 0 #GPIO00
-    button = Pin(BUTTON_PIN, Pin.IN, Pin.PULL_UP)
-    button_state = button.value()
-    print("button value={button_state}")
+def blinkLED():
+    if not USE_ESP32:
+        pico_led.on()
+    else:
+        led.value(1)
+    sleep(0.5)
+    if not USE_ESP32:
+        pico_led.off()
+    else:
+        led.value(2)
 
 def connect():
     #Connect to WLAN
@@ -208,15 +223,7 @@ def connect():
                 sys.exit()
         #endif
         print('Waiting for connection...')
-        if not USE_ESP32:
-            pico_led.on()
-        else:
-            led.value(1)
-        sleep(0.5)
-        if not USE_ESP32:
-            pico_led.off()
-        else:
-            led.value(2)
+        blinkLED()
         sleep(0.5)
     
     ip = wlan.ifconfig()[0]
@@ -236,6 +243,8 @@ def getTimeStr():
 
 ip = connect()
 
+wdt = WDT(timeout=8000)  # enable watchdog with a timeout of 8s
+
 try:
     # Connect to MQTT broker, start MQTT client
     client = connect_mqtt()
@@ -250,6 +259,8 @@ try:
 #        publish_mqtt(MQTT_TOPIC_PRESSURE, str(pressure))
         publish_mqtt(MQTT_TOPIC_HUMIDITY, str(humidity))
 
+        publish_mqtt(MQTT_TOPIC_IP, str(ip))
+
         if not USE_ESP32:
             cpuTemp=readCPUtemp()
             publish_mqtt( MQTT_TOPIC_CPU_TEMPERATURE, str(cpuTemp))
@@ -257,22 +268,14 @@ try:
         timeStr=getTimeStr()
         publish_mqtt( MQTT_TOPIC_TIMESTAMP, timeStr)
         
-        # Delay 10 seconds
+        # Delay 5 minutes
         for i in range (0, 300, 1):
             # blink LED all 30 seconds
             if i % 30 == 0:
-                if not USE_ESP32:
-                    pico_led.on()
-                else:
-                    led.value(1)
-                sleep(0.5)
-                if not USE_ESP32:
-                    pico_led.off()
-                else:
-                    led.value(0)
-                sleep(0.5)
+                blinkLED()
             else:
                 sleep(1)
+            wdt.feed() #reset watchdog timer
             if not USE_ESP32:
                 #ifndef TEST
                 if rp2.bootsel_button() == 1:
